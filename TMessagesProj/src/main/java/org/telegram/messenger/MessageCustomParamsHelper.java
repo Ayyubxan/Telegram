@@ -30,6 +30,8 @@ public class MessageCustomParamsHelper {
             !message.voiceTranscriptionRated &&
             !message.voiceTranscriptionForce &&
             message.voiceTranscriptionId == 0 &&
+            !message.voiceTranscriptionLocal &&
+            message.voiceTranscriptionWords == null &&
             !message.premiumEffectWasPlayed &&
             message.originalLanguage == null &&
             message.translatedToLanguage == null &&
@@ -50,6 +52,8 @@ public class MessageCustomParamsHelper {
         toMessage.voiceTranscriptionForce = fromMessage.voiceTranscriptionForce;
         toMessage.voiceTranscriptionRated = fromMessage.voiceTranscriptionRated;
         toMessage.voiceTranscriptionId = fromMessage.voiceTranscriptionId;
+        toMessage.voiceTranscriptionLocal = fromMessage.voiceTranscriptionLocal;
+        toMessage.voiceTranscriptionWords = fromMessage.voiceTranscriptionWords;
         toMessage.premiumEffectWasPlayed = fromMessage.premiumEffectWasPlayed;
         toMessage.originalLanguage = fromMessage.originalLanguage;
         toMessage.translatedToLanguage = fromMessage.translatedToLanguage;
@@ -135,9 +139,9 @@ public class MessageCustomParamsHelper {
             flags = setFlag(flags, FLAG_12, message.translatedSummaryLanguage != null);
             flags = setFlag(flags, FLAG_13, message.translatedRichMessage != null);
             flags = setFlag(flags, FLAG_14, isCommentEncryptionPreparing(message));
-            // FORK MOD: FLAG_14 is upstream's comment-encryption flag since 13.2; edit history moved to FLAG_16
-            flags = setFlag(flags, FLAG_15, message.forkDeleted);
-            flags = setFlag(flags, FLAG_16, message.forkEditHistory != null && !message.forkEditHistory.isEmpty());
+            flags = setFlag(flags, FLAG_15, message.voiceTranscriptionLocal);
+            flags = setFlag(flags, FLAG_16, message.voiceTranscriptionWords != null);
+            setForkFlags();
         }
 
         @Override
@@ -145,9 +149,7 @@ public class MessageCustomParamsHelper {
             stream.writeInt32(VERSION);
             flags = message.voiceTranscriptionForce ? (flags | 2) : (flags &~ 2);
             flags = message.summarizedOpen ? (flags | 512) : (flags &~ 512);
-            // FORK MOD (anti-delete): forkDeleted lives in FLAG_15 (FLAG_13 is upstream's translatedRichMessage)
-            flags = setFlag(flags, FLAG_15, message.forkDeleted);
-            flags = setFlag(flags, FLAG_16, message.forkEditHistory != null && !message.forkEditHistory.isEmpty());
+            setForkFlags();
             stream.writeInt32(flags);
             if ((flags & 1) != 0) {
                 stream.writeString(message.voiceTranscription);
@@ -193,8 +195,14 @@ public class MessageCustomParamsHelper {
             if (hasFlag(flags, FLAG_13)) {
                 message.translatedRichMessage.serializeToStream(stream);
             }
-
             if (hasFlag(flags, FLAG_16)) {
+                stream.writeInt32(message.voiceTranscriptionWords.length);
+                for (int w : message.voiceTranscriptionWords) {
+                    stream.writeInt32(w);
+                }
+            }
+            // FORK MOD (edit history): written after all upstream fields
+            if (hasFlag(flags, FORK_EDIT_HISTORY)) {
                 int count = message.forkEditHistory.size();
                 stream.writeInt32(count);
                 for (int i = 0; i < count; i++) {
@@ -202,6 +210,26 @@ public class MessageCustomParamsHelper {
                     int date = (message.forkEditHistoryDates != null && i < message.forkEditHistoryDates.size()) ? message.forkEditHistoryDates.get(i) : 0;
                     stream.writeInt32(date);
                 }
+            }
+        }
+
+        // FORK MOD: fork data lives in high bits, away from upstream's growing low bits. FORK_LAYOUT marks rows
+        // written by this layout; rows without it come from older fork builds (FLAG_15 = deleted, FLAG_16 = edit history).
+        private static final int FORK_DELETED = FLAG_28, FORK_EDIT_HISTORY = FLAG_29, FORK_LAYOUT = FLAG_30;
+
+        private void setForkFlags() {
+            flags |= FORK_LAYOUT;
+            flags = setFlag(flags, FORK_DELETED, message.forkDeleted);
+            flags = setFlag(flags, FORK_EDIT_HISTORY, message.forkEditHistory != null && !message.forkEditHistory.isEmpty());
+        }
+
+        private void readForkEditHistory(InputSerializedData stream, boolean exception) {
+            int count = stream.readInt32(exception);
+            message.forkEditHistory = new ArrayList<>();
+            message.forkEditHistoryDates = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                message.forkEditHistory.add(stream.readString(exception));
+                message.forkEditHistoryDates.add(stream.readInt32(exception));
             }
         }
 
@@ -273,18 +301,31 @@ public class MessageCustomParamsHelper {
                     message.forkDeleted = true;
                 }
             }
-            message.forkDeleted |= hasFlag(flags, FLAG_15);
-            // FORK MOD (edit history): FLAG_16 is current; rows written by older fork builds used FLAG_14, which
-            // upstream now reserves for GramTransfer comment encryption (never combined with edit history).
-            boolean legacyEditHistory = hasFlag(flags, FLAG_14) && !(message.action instanceof TLRPC.TL_messageActionGramTransfer);
-            if (hasFlag(flags, FLAG_16) || legacyEditHistory) {
-                int count = stream.readInt32(exception);
-                message.forkEditHistory = new ArrayList<>();
-                message.forkEditHistoryDates = new ArrayList<>();
-                for (int i = 0; i < count; i++) {
-                    message.forkEditHistory.add(stream.readString(exception));
-                    message.forkEditHistoryDates.add(stream.readInt32(exception));
+            if (!hasFlag(flags, FORK_LAYOUT)) {
+                // FORK MOD: row from an older fork build — FLAG_15 = deleted, FLAG_16 (or, older still, FLAG_14
+                // outside GramTransfer) = edit history; upstream's local-transcription fields are absent.
+                message.forkDeleted |= hasFlag(flags, FLAG_15);
+                boolean legacyEditHistory = hasFlag(flags, FLAG_14) && !(message.action instanceof TLRPC.TL_messageActionGramTransfer);
+                if (hasFlag(flags, FLAG_16) || legacyEditHistory) {
+                    readForkEditHistory(stream, exception);
                 }
+                message.voiceTranscriptionLocal = false;
+                message.voiceTranscriptionWords = null;
+                return;
+            }
+            message.voiceTranscriptionLocal = hasFlag(flags, FLAG_15);
+            if (hasFlag(flags, FLAG_16)) {
+                final int n = stream.readInt32(exception);
+                message.voiceTranscriptionWords = new int[n];
+                for (int i = 0; i < n; i++) {
+                    message.voiceTranscriptionWords[i] = stream.readInt32(exception);
+                }
+            } else {
+                message.voiceTranscriptionWords = null;
+            }
+            message.forkDeleted |= hasFlag(flags, FORK_DELETED);
+            if (hasFlag(flags, FORK_EDIT_HISTORY)) {
+                readForkEditHistory(stream, exception);
             }
         }
 
