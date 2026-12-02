@@ -6517,7 +6517,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             drawNameLayout = false;
             drawNameAvatar = false;
             linkPreviewAbove = false;
-            captionAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media || groupedMessages != null && groupedMessages.captionAbove;
+            captionAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media || groupedMessages != null && groupedMessages.captionAbove
+                // FORK MOD (voice text first): an open transcription of a voice message reads above its player
+                || currentMessageObject.type == MessageObject.TYPE_VOICE && currentMessageObject.isVoiceTranscriptionOpen() && currentMessageObject.getFactCheck() == null;
             isSmallImage = false;
             lastLoadingSizeTotal = 0;
             if (scheduledInvalidate) {
@@ -9981,7 +9983,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         }
                         int width2 = backgroundWidth - dp(31);
                         Float lastCaptionLineWidth = null;
-                        if (captionLayout != null) {
+                        // FORK MOD (voice text first): with the text above, the player is the last row and the time sits on it
+                        final boolean voiceTextAbove = captionLayout != null && captionAbove && currentMessageObject.type == MessageObject.TYPE_VOICE;
+                        if (captionLayout != null && !voiceTextAbove) {
                             lastCaptionLineWidth = (float) captionLayout.lastLineWidth;
                         } else if (currentMessageObject.type == MessageObject.TYPE_VOICE) {
                             lastCaptionLineWidth = (float) dp(64);
@@ -10008,7 +10012,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             }
                             if (!widgetCaptionAbove && currentMessageObject.type != MessageObject.TYPE_POLL && (reactionsLayoutInBubble.isEmpty || reactionsLayoutInBubble.isSmall) && (currentPosition == null || (currentPosition.flags & captionFlag()) != 0)) {
                                 int timeWidthTotal = timeWidth + (messageObject.isOutOwner() ? dp(20) : 0) + getExtraTimeX();
-                                if (!isCompactTimeInName() && width2 - dp(8) - lastCaptionLineWidth < timeWidthTotal || hasFactCheck()) {
+                                if (!voiceTextAbove && (!isCompactTimeInName() && width2 - dp(8) - lastCaptionLineWidth < timeWidthTotal || hasFactCheck())) {
                                     totalHeight += dp(14);
                                     if (captionLayout != null) {
                                         captionHeight += dp(14);
@@ -11216,10 +11220,21 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             // [DICTATION] a secret chat's self-destruct timer is on every media of it (not view-once): the transcript goes with the message
             (currentMessageObject.messageOwner.media == null || currentMessageObject.messageOwner.media.ttl_seconds == 0 || TranscribeButton.isSecret(currentMessageObject))
         );
-        if (useTranscribeButton && TranscribeButton.isStale(currentMessageObject)) {
+        final boolean transcribable = useTranscribeButton;
+        if (transcribable && currentMessageObject.isVoice() && !currentMessageObject.isOutOwner() && TranscribeButton.useLocal(currentMessageObject)) {
+            // FORK MOD (auto-transcribe): incoming voices turn into text by themselves — no "→A" button on them
+            useTranscribeButton = false;
+        }
+        if (transcribable && TranscribeButton.isStale(currentMessageObject)) {
             // [DICTATION] made on the server / on the device while the setting said otherwise: closed, opened again its way
             final MessageObject stale = currentMessageObject;
             AndroidUtilities.runOnUIThread(() -> TranscribeButton.closeStale(stale));
+        }
+        if (transcribable && currentMessageObject.isVoice() && !currentMessageObject.isOutOwner()) {
+            // FORK MOD (auto-transcribe): incoming voice messages get their text on the device by themselves
+            final MessageObject voice = currentMessageObject;
+            final ChatMessageCellDelegate d = delegate;
+            AndroidUtilities.runOnUIThread(() -> TranscribeButton.autoTranscribe(voice, d));
         }
         updateSeekBarWaveformWidth(null);
     }

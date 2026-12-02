@@ -7944,6 +7944,16 @@ public class MediaDataController extends BaseController {
         return aiChatStyles.get(dialogId);
     }
 
+    /** FORK MOD (AI Editor chats): every chat with a stored Translate / Style setting */
+    public java.util.ArrayList<Long> getAiChatStyleDialogs() {
+        aiChatStylesPrefs();
+        final java.util.ArrayList<Long> out = new java.util.ArrayList<>();
+        for (int i = 0; i < aiChatStyles.size(); i++) {
+            if (aiChatStyles.valueAt(i) != null) out.add(aiChatStyles.keyAt(i));
+        }
+        return out;
+    }
+
     private static boolean isEmptyAiChatStyle(TL_aicompose.inputAiComposeStyle style) {
         return style == null || style.tone == null && TextUtils.isEmpty(style.to_lang) && !style.emojify;
     }

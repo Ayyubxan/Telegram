@@ -20179,6 +20179,9 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
         getNotificationCenter().postNotificationName(NotificationCenter.didReceiveNewMessages, dialogId, messages, scheduled, mode);
+        if (!scheduled && mode == ChatActivity.MODE_DEFAULT) {
+            org.telegram.ui.Components.TranscribeButton.onNewMessages(messages); // FORK MOD (auto-transcribe): before the chat is opened
+        }
 
         if (lastMessage == null || scheduled) {
             return false;

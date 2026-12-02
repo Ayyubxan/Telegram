@@ -105,6 +105,19 @@ public final class GmailApi {
         }
     }
 
+    /** users.watch — publish INBOX changes to a Pub/Sub topic (expires after 7 days) */
+    public static JSONObject watch(String token, String topicName) throws IOException {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("topicName", topicName);
+            body.put("labelIds", new org.json.JSONArray().put("INBOX"));
+            body.put("labelFilterBehavior", "INCLUDE");
+            return json("POST", BASE + "watch", body, token);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
     public static JSONObject profile(String token) throws IOException {
         return json("GET", BASE + "profile", null, token);
     }

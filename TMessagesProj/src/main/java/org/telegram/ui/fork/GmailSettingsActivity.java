@@ -21,7 +21,7 @@ import java.util.ArrayList;
  */
 public class GmailSettingsActivity extends HabitsSettingsBase {
 
-    private static final int ID_CONNECT = 1, ID_ENABLED = 2, ID_SYNC = 3, ID_INTERVAL = 4, ID_INITIAL = 5, ID_DISCONNECT = 6, ID_ACCOUNT = 7;
+    private static final int ID_CONNECT = 1, ID_ENABLED = 2, ID_SYNC = 3, ID_INTERVAL = 4, ID_INITIAL = 5, ID_DISCONNECT = 6, ID_ACCOUNT = 7, ID_PUSH = 8;
     private static final int[] INTERVALS = {1, 2, 5, 15};
     private static final int[] INITIAL = {20, 30, 50, 100};
 
@@ -78,6 +78,10 @@ public class GmailSettingsActivity extends HabitsSettingsBase {
             state = "Last sync " + LocaleController.formatDateTime(GmailStore.lastSync() / 1000, true);
         }
         items.add(UItem.asButton(ID_SYNC, "Sync now", state));
+        // FORK MOD (gmail push)
+        String push = !org.telegram.messenger.gmail.GmailPush.isConfigured() ? "Not set up in this build"
+            : GmailStore.pushState().isEmpty() ? "Starting…" : GmailStore.pushState();
+        items.add(UItem.asButton(ID_PUSH, "Instant push", push));
         items.add(UItem.asButton(ID_INTERVAL, "Check every", GmailStore.intervalMinutes() + " min"));
         items.add(UItem.asButton(ID_INITIAL, "First sync pulls", GmailStore.initialCount() + " newest inbox emails"));
         items.add(UItem.asShadow("Polling runs on an alarm; a shorter interval costs a little battery. The app also checks when the chat list is opened."));
@@ -88,6 +92,11 @@ public class GmailSettingsActivity extends HabitsSettingsBase {
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         switch (item.id) {
+            case ID_PUSH:
+                GmailStore.setWatchTime(0); // renew users.watch on the next sync
+                org.telegram.messenger.gmail.GmailPush.subscribe();
+                GmailSync.sync("push-settings", null);
+                break;
             case ID_CONNECT:
                 connect();
                 break;

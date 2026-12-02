@@ -369,13 +369,19 @@ class ChatMessageAudio {
 
     void drawVoiceDuration(Canvas canvas, int timeAudioX, float yoffset) {
         canvas.save();
-        canvas.translate(timeAudioX, dp(44) + cell.namesOffset + cell.getMediaOffsetY() + yoffset);
+        canvas.translate(timeAudioX, dp(44) + cell.namesOffset + cell.getMediaOffsetY() + captionAboveOffset() + yoffset); // FORK MOD (voice text first)
         cell.durationLayout.draw(canvas);
         canvas.restore();
 
         if (cell.currentMessageObject.type != MessageObject.TYPE_TEXT && cell.currentMessageObject.isContentUnread()) {
             Theme.chat_docBackPaint.setColor(cell.getThemedColor(cell.currentMessageObject.isOutOwner() ? Theme.key_chat_outVoiceSeekbarFill : Theme.key_chat_inVoiceSeekbarFill));
-            canvas.drawCircle(timeAudioX + cell.timeWidthAudio + dp(6), dp(51) + cell.namesOffset + cell.getMediaOffsetY(), dp(3), Theme.chat_docBackPaint);
+            canvas.drawCircle(timeAudioX + cell.timeWidthAudio + dp(6), dp(51) + cell.namesOffset + cell.getMediaOffsetY() + captionAboveOffset(), dp(3), Theme.chat_docBackPaint);
         }
     }
+
+    /** FORK MOD (voice text first): how far the player moved down for a caption (the transcription) above it */
+    private float captionAboveOffset() {
+        return cell.captionAbove && cell.captionLayout != null ? cell.captionLayout.textHeight(cell.transitionParams) : 0;
+    }
+
 }

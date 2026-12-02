@@ -27,6 +27,9 @@ public class GcmPushListenerService extends FirebaseMessagingService {
             FileLog.d("FCM received data: " + data + " from: " + from);
         }
 
+        if (org.telegram.messenger.gmail.GmailPush.onMessage(from)) { // FORK MOD (gmail): our own sender's mailbox ping
+            return;
+        }
         PushListenerController.processRemoteMessage(PushListenerController.PUSH_TYPE_FIREBASE, data.get("p"), time);
     }
 

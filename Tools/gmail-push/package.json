@@ -1,0 +1,10 @@
+{
+  "name": "gmail-push",
+  "version": "1.0.0",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "@google-cloud/functions-framework": "^3.4.0",
+    "firebase-admin": "^13.0.0"
+  }
+}

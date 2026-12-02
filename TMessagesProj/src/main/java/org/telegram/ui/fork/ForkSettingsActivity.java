@@ -40,7 +40,7 @@ public class ForkSettingsActivity extends HabitsSettingsBase {
     private static final int ID_EXPORT = 3, ID_RESTORE = 4, ID_ENCRYPT = 6;
     private static final int REQ_EXPORT = 43;
     private byte[] pendingExport;
-    private static final int ID_HOOK_ADD = 7, ID_GMAIL = 8;
+    private static final int ID_HOOK_ADD = 7, ID_GMAIL = 8, ID_AI_CHATS = 10;
     private static final int ID_LOCKED_BASE = 1000, ID_HOOK_BASE = 3000;
     private static final int REQ_IMPORT = 42;
     private final ArrayList<Long> lockedShown = new ArrayList<>();
@@ -97,6 +97,12 @@ public class ForkSettingsActivity extends HabitsSettingsBase {
         items.add(UItem.asButton(ID_GMAIL, "Gmail as chats", org.telegram.messenger.gmail.GmailStore.isConnected() ? org.telegram.messenger.gmail.GmailStore.email() : "Not connected"));
         items.add(UItem.asShadow("Emails arrive as chats, one per sender; replies go out as email."));
 
+        // AI Editor
+        items.add(UItem.asHeader("AI Editor"));
+        int aiChats = org.telegram.ui.Components.AiAlways.dialogs(getCurrentAccount()).size();
+        items.add(UItem.asButton(ID_AI_CHATS, "Chats & styles", aiChats == 0 ? "No chats" : aiChats + (aiChats == 1 ? " chat" : " chats")));
+        items.add(UItem.asShadow("Chats where every message you send is rewritten first (Fix, Translate or Style), and your styles."));
+
         // Webhooks
         items.add(UItem.asHeader("Webhooks"));
         java.util.List<org.telegram.messenger.nexo.Webhooks.Hook> hooks = org.telegram.messenger.nexo.Webhooks.all();
@@ -138,6 +144,9 @@ public class ForkSettingsActivity extends HabitsSettingsBase {
                 break;
             case ID_GMAIL:
                 presentFragment(new GmailSettingsActivity());
+                break;
+            case ID_AI_CHATS:
+                presentFragment(new AiEditorChatsActivity());
                 break;
             case ID_EXPORT:
                 HabitUi.toast(this, "Preparing…");

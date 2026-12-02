@@ -8510,6 +8510,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                 return false;
             }
         });
+        messageEditText.addTextChangedListener(new TextWatcher() { // FORK MOD (voice style): an emptied field is no longer dictated text
+            @Override public void beforeTextChanged(CharSequence cs, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence cs, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable e) {
+                if ((e == null || e.length() == 0) && (dictation == null || !dictation.isActive())) textFromVoice = false;
+            }
+        });
         // [AI-REWRITE-HINT] Auto-Rewrite on and the user starts a new message (empty → typed): the ON tooltip
         messageEditText.addTextChangedListener(new TextWatcher() {
             private boolean wasEmpty = true;
@@ -9307,13 +9314,15 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private String aiAppliedText; // [AI-APPLIED] the field's text right after the AI Editor's Apply
+    private boolean textFromVoice; // FORK MOD (voice style): the field's text was dictated (cleared when the field empties)
 
     private boolean aiAlwaysIntercept() {
         if (aiBypass) return false;
         if (aiBusy) return true; // a rewrite is running: taps are no-ops
         if (messageEditText == null || editingMessageObject != null || richDraftActive || isInScheduleMode()) return false;
         if (parentFragment != null && parentFragment.isSecretChat()) return false;
-        final AiAlways.Setting setting = AiAlways.get(currentAccount, aiDialogId());
+        // FORK MOD (voice style): dictated text goes through the chat's setting, else the default voice style
+        final AiAlways.Setting setting = textFromVoice ? AiAlways.forVoice(currentAccount, aiDialogId()) : AiAlways.get(currentAccount, aiDialogId());
         if (setting == null) return false;
         final Editable ed = messageEditText.getText();
         final String original = ed == null ? "" : ed.toString();
@@ -10504,6 +10513,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     if (recordCircle != null && recordingAudioVideo) recordCircle.setAmplitude(level * WaveDrawable.MAX_AMPLITUDE);
                 }
                 @Override public void onActiveChanged() {
+                    if (dictation != null && dictation.isActive()) textFromVoice = true; // FORK MOD (voice style)
                     if (emojiButton != null) emojiButton.invalidate(); // [DICT-VOICE] the bin ↔ smiley
                     updateFieldRight(lastAttachVisible); // [DICT-VOICE] dictating into the field: its full width
                     updateRichForDictation();

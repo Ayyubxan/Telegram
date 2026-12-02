@@ -158,6 +158,10 @@ android {
         // FORK MOD (gmail): Desktop-type OAuth client for the browser sign-in flow; values live in local.properties
         buildConfigField "String", "GMAIL_OAUTH_CLIENT_ID", "\"" + (getProps("GMAIL_OAUTH_CLIENT_ID") ?: "") + "\""
         buildConfigField "String", "GMAIL_OAUTH_CLIENT_SECRET", "\"" + (getProps("GMAIL_OAUTH_CLIENT_SECRET") ?: "") + "\""
+        // FORK MOD (gmail push): FCM on our own Firebase project (second FirebaseApp), values in local.properties
+        ["GMAIL_FCM_PROJECT_ID", "GMAIL_FCM_SENDER_ID", "GMAIL_FCM_API_KEY", "GMAIL_FCM_APP_ID_WEB", "GMAIL_FCM_APP_ID_BETA"].each { k ->
+            buildConfigField "String", k, "\"" + (getProps(k) ?: "") + "\""
+        }
 
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
 

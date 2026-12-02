@@ -2730,6 +2730,15 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         if (checkMessage) {
+            // FORK MOD (voice text first): a voice message's preview is its transcription when there is one
+            if (message != null && messageString != null && message.isVoice() && TextUtils.isEmpty(message.caption) && message.messageOwner != null
+                && message.messageOwner.voiceTranscriptionFinal && !TextUtils.isEmpty(message.messageOwner.voiceTranscription)) {
+                final String voice = getString(R.string.AttachAudio);
+                final String ms = messageString.toString();
+                if (ms.endsWith(voice)) {
+                    messageString = ms.substring(0, ms.length() - voice.length()) + "\uD83C\uDFA4 " + org.telegram.ui.Dictation.DictationAsr.uzLatin(message.messageOwner.voiceTranscription);
+                }
+            }
             if (messageString == null) {
                 messageString = "";
             }

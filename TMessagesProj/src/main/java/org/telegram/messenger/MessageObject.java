@@ -7817,6 +7817,9 @@ public class MessageObject {
             return ssb;
         }
         CharSequence text = translated && messageOwner.translatedVoiceTranscription != null ? messageOwner.translatedVoiceTranscription.text : messageOwner.voiceTranscription;
+        if (text == messageOwner.voiceTranscription && text != null) {
+            text = org.telegram.ui.Dictation.DictationAsr.uzLatin(text.toString()); // FORK MOD: texts stored before the mapping
+        }
         if (!TextUtils.isEmpty(text)) {
             text = Emoji.replaceEmoji(text, Theme.chat_msgTextPaint.getFontMetricsInt(), false);
         }

@@ -676,7 +676,7 @@ public class TranscribeButton {
         long dialogId = DialogObject.getPeerDialogId(peer);
         int messageId = messageObject.messageOwner.id;
         if (open) {
-            if (messageObject.messageOwner.voiceTranscription != null && messageObject.messageOwner.voiceTranscriptionFinal && (!messageObject.messageOwner.voiceTranscriptionLocal || useLocal(messageObject))) {
+            if (messageObject.messageOwner.voiceTranscription != null && messageObject.messageOwner.voiceTranscriptionFinal && messageObject.messageOwner.voiceTranscriptionLocal == useLocal(messageObject)) { // FORK MOD: a server text is redone on the device when that is the way
                 TranscribeButton.openVideoTranscription(messageObject);
                 messageObject.messageOwner.voiceTranscriptionOpen = true;
                 MessagesStorage.getInstance(account).updateMessageVoiceTranscriptionOpen(dialogId, messageId, messageObject.messageOwner);
@@ -861,8 +861,9 @@ public class TranscribeButton {
         return messageObject != null && messageObject.messageOwner != null && messageObject.isVoice() && messageObject.isSent()
             && messageObject.messageOwner.voiceTranscriptionOpen && messageObject.messageOwner.voiceTranscriptionFinal
             && messageObject.messageOwner.voiceTranscription != null
-            && messageObject.messageOwner.voiceTranscriptionLocal && !useLocal(messageObject)
-            && (UserConfig.getInstance(messageObject.currentAccount).isPremium() || canTranscribeTrial(messageObject))
+            && (messageObject.messageOwner.voiceTranscriptionLocal && !useLocal(messageObject)
+                && (UserConfig.getInstance(messageObject.currentAccount).isPremium() || canTranscribeTrial(messageObject))
+                || !messageObject.messageOwner.voiceTranscriptionLocal && useLocal(messageObject)) // FORK MOD: server text → redo on the device
             && !isTranscribing(messageObject);
     }
 
@@ -938,6 +939,7 @@ public class TranscribeButton {
                 if (done) {
                     localCancels.remove(key);
                     localTranscriptions.remove(key);
+                    pumpAuto(); // FORK MOD (auto-transcribe)
                 }
                 if (text == null) {
                     localFailed(messageObject);
@@ -969,6 +971,7 @@ public class TranscribeButton {
                     openVideoTranscription(messageObject);
                     MessagesStorage.getInstance(account).updateMessageVoiceTranscription(dialogId, messageObject.getId(), text, owner);
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, messageObject, null, null, (Boolean) true, (Boolean) true);
+                    syncDialogPreview(messageObject); // FORK MOD (voice text first)
                 }, Math.max(0, 350 - (SystemClock.elapsedRealtime() - start)));
             }
         }));
@@ -980,9 +983,14 @@ public class TranscribeButton {
 
     /** The chat closes: its on-device transcriptions stop (a long voice message takes minutes). */
     public static void stopLocal(long dialogId) {
+        dropAuto(dialogId); // FORK MOD (auto-transcribe)
         for (MessageObject m : new ArrayList<>(localTranscriptions.values())) {
-            if (m.getDialogId() == dialogId) stopLocal(m);
+            if (m.getDialogId() == dialogId) {
+                stopLocal(m);
+                autoTried.remove(reqInfoHash(m)); // stopped half-way: done again when the chat opens next time
+            }
         }
+        pumpAuto();
     }
 
     /** Stops the message's on-device transcription, if one runs; the text found so far is dropped (it was never final). */
@@ -1046,6 +1054,7 @@ public class TranscribeButton {
         owner.voiceTranscriptionId = 0;
         openVideoTranscription(messageObject);
         NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, messageObject, null, null, (Boolean) true, (Boolean) true);
+        pumpAuto(); // FORK MOD (auto-transcribe)
     }
 
     private static void localFailed(MessageObject messageObject) {
@@ -1058,6 +1067,92 @@ public class TranscribeButton {
             FileLog.d("local transcription of msg_id=" + messageObject.getId() + " failed");
         }
         NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, messageObject);
+        pumpAuto(); // FORK MOD (auto-transcribe)
+    }
+
+    // ---------------------------------------------------------------- FORK MOD: every incoming voice message is transcribed
+    // on the device by itself, one at a time (a chat full of voices doesn't start them all at once), and shown open.
+
+    private static final java.util.ArrayDeque<MessageObject> autoQueue = new java.util.ArrayDeque<>();
+    private static final java.util.HashMap<Integer, ChatMessageCell.ChatMessageCellDelegate> autoDelegates = new java.util.HashMap<>();
+    private static final java.util.HashSet<Integer> autoTried = new java.util.HashSet<>();
+
+    /** From ChatMessageCell when an incoming voice message is bound: queue it when it has no on-device text yet. */
+    public static void autoTranscribe(MessageObject m, ChatMessageCell.ChatMessageCellDelegate delegate) {
+        if (m == null || m.messageOwner == null || !m.isVoice() || m.isOutOwner() || !m.isSent() || !useLocal(m)) return;
+        final TLRPC.Message owner = m.messageOwner;
+        if (owner.voiceTranscriptionLocal && owner.voiceTranscriptionFinal) return; // done (or closed by hand after)
+        if (isTranscribing(m)) return;
+        final Integer key = reqInfoHash(m);
+        if (!autoTried.add(key)) return; // once per run: a failure isn't retried in a loop
+        final org.telegram.ui.Dictation.DictationAsr.Route route = org.telegram.ui.Dictation.DictationAsr.route(
+            org.telegram.ui.Dictation.DictationLanguages.collectForFile(m.getDialogId()));
+        if (route == null || org.telegram.ui.Dictation.DictationAsr.needsManualDownload(route.model)) {
+            autoTried.remove(key); // no model yet: try again once it's there
+            return;
+        }
+        for (MessageObject q : autoQueue) {
+            if (reqInfoHash(q) == key) return;
+        }
+        autoQueue.addLast(m);
+        autoDelegates.put(key, delegate);
+        pumpAuto();
+    }
+
+    /** The chat list's copy of the message (another object) gets the text too, and its row redraws. */
+    private static void syncDialogPreview(MessageObject m) {
+        final MessagesController mc = MessagesController.getInstance(m.currentAccount);
+        final ArrayList<MessageObject> list = mc.dialogMessage.get(m.getDialogId());
+        if (list == null) return;
+        boolean changed = false;
+        for (MessageObject d : list) {
+            if (d == null || d.messageOwner == null || d.getId() != m.getId()) continue;
+            if (d.messageOwner != m.messageOwner) {
+                d.messageOwner.voiceTranscription = m.messageOwner.voiceTranscription;
+                d.messageOwner.voiceTranscriptionFinal = m.messageOwner.voiceTranscriptionFinal;
+                d.messageOwner.voiceTranscriptionLocal = m.messageOwner.voiceTranscriptionLocal;
+                d.messageOwner.voiceTranscriptionOpen = m.messageOwner.voiceTranscriptionOpen;
+            }
+            if (d.messageText != null) d.messageText = new String(d.messageText.toString()); // a new identity: DialogCell redraws
+            changed = true;
+        }
+        if (changed) {
+            NotificationCenter.getInstance(m.currentAccount).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_MESSAGE_TEXT);
+        }
+    }
+
+    /** Messages just received: incoming voice messages of chats and groups (not channels) are transcribed right away. */
+    public static void onNewMessages(ArrayList<MessageObject> messages) {
+        if (messages == null) return;
+        for (MessageObject m : messages) {
+            if (m == null || !m.isVoice() || m.isOutOwner() || m.getId() <= 0) continue;
+            if (org.telegram.messenger.ChatObject.isChannelAndNotMegaGroup(MessagesController.getInstance(m.currentAccount).getChat(-m.getDialogId()))) continue;
+            autoTranscribe(m, null);
+        }
+    }
+
+    /** Starts the next queued message when no on-device transcription runs. */
+    private static void pumpAuto() {
+        AndroidUtilities.runOnUIThread(() -> {
+            while (localTranscriptions.isEmpty() && !autoQueue.isEmpty()) {
+                final MessageObject m = autoQueue.pollFirst();
+                final ChatMessageCell.ChatMessageCellDelegate d = autoDelegates.remove(reqInfoHash(m));
+                if (m.messageOwner == null || isTranscribing(m) || m.messageOwner.voiceTranscriptionLocal && m.messageOwner.voiceTranscriptionFinal) continue;
+                transcribePressed(m, true, d);
+            }
+        });
+    }
+
+    /** A chat closes: its queued messages are dropped (its running one is stopped by stopLocal(dialogId)). */
+    private static void dropAuto(long dialogId) {
+        for (java.util.Iterator<MessageObject> it = autoQueue.iterator(); it.hasNext(); ) {
+            final MessageObject m = it.next();
+            if (m.getDialogId() == dialogId) {
+                it.remove();
+                autoDelegates.remove(reqInfoHash(m));
+                autoTried.remove(reqInfoHash(m));
+            }
+        }
     }
 
     public static boolean canTranscribeTrial(MessageObject messageObject) {

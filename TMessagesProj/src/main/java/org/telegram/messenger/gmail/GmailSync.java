@@ -63,6 +63,7 @@ public final class GmailSync {
         if (GmailStore.isConnected() && GmailStore.isEnabled()) {
             schedule(ctx);
             sync("start", null);
+            GmailPush.subscribe();
         }
     }
 
@@ -155,6 +156,7 @@ public final class GmailSync {
                 }
                 GmailStore.setConnected(account, email);
                 schedule(org.telegram.messenger.ApplicationLoader.applicationContext);
+                GmailPush.subscribe();
                 doSync("connect");
             } catch (Throwable e) {
                 FileLog.e(e);
@@ -169,6 +171,7 @@ public final class GmailSync {
 
     public static void disconnect(Context ctx) {
         cancel(ctx);
+        GmailPush.unsubscribe(GmailStore.email());
         GmailAuth.forget();
         GmailStore.disconnect();
         exec.execute(GmailStore::clearAll);
@@ -231,6 +234,7 @@ public final class GmailSync {
             } else {
                 incrementalSync(account, token, historyId);
             }
+            GmailPush.ensureWatch(token);
         });
         GmailStore.setSyncResult(null);
     }

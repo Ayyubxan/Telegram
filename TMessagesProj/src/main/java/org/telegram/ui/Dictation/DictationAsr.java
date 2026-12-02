@@ -362,7 +362,7 @@ public final class DictationAsr {
      *  Premium's), so buying or losing Premium switches to the other's. */
     public static boolean isLocalTranscription(int account) {
         if (!org.telegram.messenger.UserConfig.getInstance(account).isPremium()) return true;
-        return prefs().getBoolean("asr_local_premium", false);
+        return prefs().getBoolean("asr_local_premium", true); // FORK MOD: on-device by default (better for Uzbek than the server)
     }
 
     public static void setLocalTranscription(int account, boolean on) {
@@ -1290,13 +1290,49 @@ public final class DictationAsr {
         return first != null && first.optBoolean("join");
     }
 
+    /**
+     * FORK MOD: the Uzbek model writes Latin in the new (2021 draft) alphabet: ş, ç, ö, ğ (ó, ǵ); the alphabet in use writes sh, ch, o', g'.
+     * No other model here emits these letters, so the mapping is applied to every word.
+     */
+    public static String uzLatin(String t) {
+        if (t == null || t.isEmpty()) return t;
+        boolean any = false;
+        for (int i = 0; i < t.length() && !any; i++) {
+            final char c = t.charAt(i);
+            any = c == 'ş' || c == 'Ş' || c == 'ç' || c == 'Ç' || c == 'ö' || c == 'Ö' || c == 'ğ' || c == 'Ğ' || c == 'ó' || c == 'Ó' || c == 'ǵ' || c == 'Ǵ';
+        }
+        if (!any) return t;
+        final StringBuilder b = new StringBuilder(t.length() + 4);
+        for (int i = 0; i < t.length(); i++) {
+            final char c = t.charAt(i);
+            // an all-caps word keeps the second letter capital too (ŞAHAR → SHAHAR)
+            final boolean caps = i + 1 < t.length() && Character.isUpperCase(t.charAt(i + 1));
+            switch (c) {
+                case 'ş': b.append("sh"); break;
+                case 'Ş': b.append(caps ? "SH" : "Sh"); break;
+                case 'ç': b.append("ch"); break;
+                case 'Ç': b.append(caps ? "CH" : "Ch"); break;
+                case 'ö': b.append("o'"); break;
+                case 'Ö': b.append("O'"); break;
+                case 'ğ': b.append("g'"); break;
+                case 'Ğ': b.append("G'"); break;
+                case 'ó': b.append("o'"); break; // the 2021 draft's other spellings of the same letters
+                case 'Ó': b.append("O'"); break;
+                case 'ǵ': b.append("g'"); break;
+                case 'Ǵ': b.append("G'"); break;
+                default: b.append(c);
+            }
+        }
+        return b.toString();
+    }
+
     /** Appends the words, space-separated (none before a word with "join": a Khmer syllable); with {@code timings}: char
      *  start, char end, start ms, end ms of each. */
     private static void appendWords(StringBuilder out, JSONArray words, ArrayList<Integer> timings) {
         if (words == null) return;
         for (int i = 0; i < words.length(); i++) {
             final JSONObject w = words.optJSONObject(i);
-            final String text = w != null ? w.optString("text") : "";
+            final String text = uzLatin(w != null ? w.optString("text") : ""); // FORK MOD: ş ç ö ğ → sh ch o' g'
             if (text.isEmpty()) continue;
             if (out.length() > 0 && !w.optBoolean("join")) out.append(' ');
             if (timings != null) {

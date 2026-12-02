@@ -96,7 +96,7 @@ public final class GmailStore {
     }
 
     public static void disconnect() {
-        prefs().edit().remove("account").remove("email").remove("history_id").remove("refresh_token").putBoolean("enabled", false).putBoolean("needs_auth", false).apply();
+        prefs().edit().remove("account").remove("email").remove("history_id").remove("refresh_token").remove("watch_time").remove("push_state").putBoolean("enabled", false).putBoolean("needs_auth", false).apply();
     }
 
     /** OAuth refresh token of the browser sign-in; null when not signed in */
@@ -164,6 +164,23 @@ public final class GmailStore {
 
     public static void setSyncResult(String error) {
         prefs().edit().putLong("last_sync", System.currentTimeMillis()).putString("last_error", error == null ? "" : error).apply();
+    }
+
+    // FORK MOD (gmail push): last users.watch call and a human-readable push status for the settings screen
+    public static long watchTime() {
+        return prefs().getLong("watch_time", 0);
+    }
+
+    public static void setWatchTime(long t) {
+        prefs().edit().putLong("watch_time", t).apply();
+    }
+
+    public static String pushState() {
+        return prefs().getString("push_state", "");
+    }
+
+    public static void setPushState(String s) {
+        prefs().edit().putString("push_state", s == null ? "" : s).apply();
     }
 
     /** Next local message id (counted up, persisted) */

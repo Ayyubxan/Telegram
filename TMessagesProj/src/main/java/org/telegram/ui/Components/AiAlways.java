@@ -195,6 +195,73 @@ public class AiAlways {
         return null;
     }
 
+    // ---------------------------------------------------------------- FORK MOD: every chat with the setting, in one place
+
+    /** The chats of {@code account} with "Always use in this chat" on: Fix (this phone) and Translate / Style (server). */
+    public static java.util.ArrayList<Long> dialogs(int account) {
+        final java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
+        final String prefix = account + "_";
+        for (String k : prefs().getAll().keySet()) {
+            if (!k.startsWith(prefix)) continue;
+            try {
+                final long d = Long.parseLong(k.substring(prefix.length()));
+                if (d != VOICE_DEFAULT) ids.add(d);
+            } catch (NumberFormatException ignore) {}
+        }
+        ids.addAll(MediaDataController.getInstance(account).getAiChatStyleDialogs());
+        final java.util.ArrayList<Long> out = new java.util.ArrayList<>();
+        for (Long d : ids) {
+            if (get(account, d) != null) out.add(d);
+        }
+        return out;
+    }
+
+    /** "Fix", "English", "Formal + Emoji" … */
+    public static String describe(Setting s) {
+        if (s == null) return "";
+        if (s.proofread) return LocaleController.getString(R.string.AIEditorTabFix) + (s.emojify ? " + Emoji" : "");
+        if (!TextUtils.isEmpty(s.label)) return s.label;
+        return LocaleController.getString(s.tab == AIEditorAlert.TAB_TRANSLATE ? R.string.AIEditorTabTranslate : R.string.AIEditorTabStyle);
+    }
+
+    // FORK MOD (voice style): text that came from the voice (dictation) goes through the chat's setting, or, when the
+    // chat has none, through this default. Kept with the per-chat ones under a key no dialog can have.
+    private static final long VOICE_DEFAULT = Long.MIN_VALUE + 7;
+
+    /** The default for voice-made text, or null (off) */
+    public static Setting voiceDefault(int account) {
+        return getLocal(account, VOICE_DEFAULT);
+    }
+
+    public static void setVoiceDefault(int account, Setting s) {
+        setLocal(account, VOICE_DEFAULT, s);
+    }
+
+    /** What voice-made text in this chat goes through: the chat's own setting first, else the voice default */
+    public static Setting forVoice(int account, long dialogId) {
+        final Setting s = get(account, dialogId);
+        return s != null ? s : voiceDefault(account);
+    }
+
+    /** A Style setting for a tone (its title as the label) */
+    public static Setting style(TL_aicompose.AiComposeTone tone) {
+        final Setting s = new Setting();
+        s.tab = AIEditorAlert.TAB_STYLE;
+        s.tone = normalizeTone(TL_aicompose.InputAiComposeTone.from(tone));
+        final String title = tone == null ? null : tone.title;
+        s.label = TextUtils.isEmpty(title) ? LocaleController.getString(R.string.AIEditorTabStyle) : title;
+        return s;
+    }
+
+    /** A Fix setting, as the sheet stores it */
+    public static Setting fix() {
+        final Setting s = new Setting();
+        s.proofread = true;
+        s.tab = AIEditorAlert.TAB_FIX;
+        s.label = LocaleController.getString(R.string.AIEditorTabFix);
+        return s;
+    }
+
     public static boolean same(Setting a, Setting b) {
         if (a == null || b == null) return a == b;
         return a.tab == b.tab && a.proofread == b.proofread && a.emojify == b.emojify && TextUtils.equals(a.lang, b.lang)
